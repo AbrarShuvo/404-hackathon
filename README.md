@@ -34,7 +34,7 @@ The music only loads after you turn Sound on. The address bar fixes itself at th
 
 HTML for the page, CSS for how it looks, JavaScript for the game itself, and Three.js for the 3D town. The music is plain MP3 files.
 
-If GitHub shows this repo as HTML only, that is why: the CSS and JavaScript live inside the `.html` files, in `<style>` and `<script>` blocks. GitHub counts the file type, not what is inside the file.
+The CSS and JavaScript used to live inside the `.html` files — they now live in `assets/style.css` and `assets/game.js`, so GitHub shows the real mix.
 
 ## Accessibility
 
