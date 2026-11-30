@@ -1767,17 +1767,43 @@ let colliders = [], entranceMarkers = [], letterBeams = [], doorGlowMats = [];
 let cheerMats = [];
 function regCheer(mat, cheerHex){ cheerMats.push({ mat, dead: mat.color.clone(), cheer: new THREE.Color(cheerHex) }); return mat; }
 function addCollider(cx, cz, hw, hd){ colliders.push({ minX: cx - hw, maxX: cx + hw, minZ: cz - hd, maxZ: cz + hd }); }
-function resolveCollisions(p, r){
+function resolveCollisions(p, r, vel, step){
   for (let it = 0; it < 2; it++) for (const c of colliders){
     const nx = clamp(p.x, c.minX, c.maxX), nz = clamp(p.z, c.minZ, c.maxZ);
     const dx = p.x - nx, dz = p.z - nz, d2 = dx * dx + dz * dz;
     if (d2 > r * r) continue;
-    if (d2 > 1e-6){ const d = Math.sqrt(d2); p.x = nx + dx / d * r; p.z = nz + dz / d * r; }
+    if (d2 > 1e-6){
+      const d = Math.sqrt(d2);
+      p.x = nx + dx / d * r; p.z = nz + dz / d * r;
+      if (vel) projectVel(vel, dx / d, dz / d, r - d, step);
+    }
     else {
       const l = p.x - c.minX, rt = c.maxX - p.x, tp = p.z - c.minZ, bt = c.maxZ - p.z;
       const m = Math.min(l, rt, tp, bt);
-      if (m === l) p.x = c.minX - r; else if (m === rt) p.x = c.maxX + r; else if (m === tp) p.z = c.minZ - r; else p.z = c.maxZ + r;
+      if (m === l){ if (vel) projectVel(vel, -1, 0, p.x - (c.minX - r), step); p.x = c.minX - r; }
+      else if (m === rt){ if (vel) projectVel(vel, 1, 0, (c.maxX + r) - p.x, step); p.x = c.maxX + r; }
+      else if (m === tp){ if (vel) projectVel(vel, 0, -1, p.z - (c.minZ - r), step); p.z = c.minZ - r; }
+      else { if (vel) projectVel(vel, 0, 1, (c.maxZ + r) - p.z, step); p.z = c.maxZ + r; }
     }
+  }
+}
+/* GAP-SHAKE FIX helper: on a wall contact, remove the velocity
+   component pointing INTO that wall, so she slides along it instead
+   of re-penetrating and being pushed back out every substep — the
+   fight that shook her in the narrow between-house gaps. The
+   removal is capped at the velocity the push itself represents
+   (amount / step): a real hit (push = the full penetration) removes
+   the full into-wall component, a graze removes a graze's worth,
+   and it can never add speed — so a deep push-out stays a one-time
+   nudge of her position, never a launch. Called per collider, with
+   that collider's own exact normal, so two colliders whose pushes
+   nearly cancel (the stair edge + a lantern corner in the east gap)
+   can't cook up a misleading combined direction. */
+function projectVel(vel, nx, nz, amount, step){
+  const vn = vel.x * nx + vel.z * nz;
+  if (vn < 0){
+    const cut = Math.min(-vn, amount / step);
+    vel.x += nx * cut; vel.z += nz * cut;
   }
 }
 /* a CLEAR entrance for a landmark: a warm lit glow at the door, a
@@ -4274,12 +4300,21 @@ function updateExplore(dt, t){
     if (vel.x !== 0 || vel.z !== 0){
       p.x = clamp(p.x + vel.x * STEP, -14.5, 13.5);
       p.z = clamp(p.z + vel.z * STEP, -21.2, 15.5);
-      resolveCollisions(p, 0.38); // SOLID WALLS: slide around, never through, never inside
+      /* SOLID WALLS: slide around, never through, never inside —
+         and (GAP-SHAKE FIX) her velocity is projected per collider
+         inside resolveCollisions (see projectVel): on contact the
+         into-the-wall component is removed, so the wall stops
+         fighting her movement and she glides along it and down the
+         narrow gaps instead of juddering between the two sides. */
+      resolveCollisions(p, 0.38, vel, STEP);
       for (let bi = 0; bi < CIRCLE_BLOCKERS.length; bi++){
         const bc = CIRCLE_BLOCKERS[bi];
         const ddx = p.x - bc[0], ddz = p.z - bc[1];
         const dd = Math.sqrt(ddx * ddx + ddz * ddz);
-        if (dd < bc[2] && dd > 0.001){ p.x = bc[0] + ddx / dd * bc[2]; p.z = bc[1] + ddz / dd * bc[2]; }
+        if (dd < bc[2] && dd > 0.001){
+          p.x = bc[0] + ddx / dd * bc[2]; p.z = bc[1] + ddz / dd * bc[2];
+          projectVel(vel, ddx / dd, ddz / dd, bc[2] - dd, STEP); // round blockers slide the same way
+        }
       }
       if (p.z < -18.1 && Math.abs(p.x) < 3.6) p.z = -18.1;
       p.x = clamp(p.x, -14.5, 13.5); p.z = clamp(p.z, -21.2, 15.5);
@@ -4334,9 +4369,16 @@ function updateExplore(dt, t){
        resolveCollisions teleports to the nearest face, and applying
        it straight to camPos every frame made the camera jump in and
        out between houses — the shake. Applied to a copy and lerped
-       in, the push becomes a smooth drift. */
-    _vc.copy(camPos); resolveCollisions(_vc, 0.7);
-    camPos.lerp(_vc, 1 - Math.exp(-10 * dt));
+       in, the push becomes a smooth drift.
+       GAP-SHAKE FIX: the radius is 0.5, not 0.7 — the between-house
+       gaps are ~1.5 wide, so a 0.7 bubble left 0.05 of slack per
+       side and the resolved point flipped between the two facing
+       walls; 0.5 (still clear of the 0.3 near plane) fits the gap
+       with room to spare. And the glide rate drops 10 -> 6, so when
+       the follow arc sweeps the camera across a house corner and
+       the resolved face does change, it drifts instead of lurching. */
+    _vc.copy(camPos); resolveCollisions(_vc, 0.5);
+    camPos.lerp(_vc, 1 - Math.exp(-6 * dt));
     camPos.y = dampF(camPos.y, CAM_HEIGHT, 6, dt); // the follow height lock pauses during the fly-over, whose arc owns the height; on a skip it glides down instead of snapping
     if (window.__occFix) window.__occFix(camPos, p, dt); // a roof or wall on the camera->Nao line pulls the camera in front of it — on a spring, with delays (see __occFix): she is always visible, and the distance never jumps
   }
@@ -5201,9 +5243,23 @@ addEventListener("keydown", ()=>{ U.intro.active = false; }, true);
        continuously for 0.15 s;
      · it moves back out only after the line has been clear
        continuously for 0.3 s;
-     · and the distance itself rides a spring (stiffness 90,
-       damping 16), so even a real pull-in is a glide, never a jump. */
-U.occ = { spr: makeSpring(1, 90, 16), blockedT: 0, clearT: 0, target: 1 };
+     · and the distance itself rides a spring, so even a real
+       pull-in is a glide, never a jump.
+   GAP-SHAKE FIX (the spring alone was not enough): threading a
+   narrow between-house gap, the camera->Nao line sweeps across the
+   corners of BOTH houses, so the raw hit distance bestT jumps
+   wildly frame to frame (0.2 -> 0.85 -> 0.35) — feeding it straight
+   into the target made the spring pump the camera distance in and
+   out: the shake Abrar kept reporting. Three changes:
+     · the raw hit distance is SMOOTHED (tSm, damped at 6/s) before
+       it may become the target, so corner flicker averages out;
+     · the blocked/clear timers DECAY on opposite frames instead of
+       resetting to zero, so a single flicker frame at a gap mouth
+       can neither engage nor release the pull-in;
+     · the spring is critically damped (stiffness 50, damping 14.5,
+       ratio ~1.0): it glides to the target with no overshoot and
+       no oscillation of its own. */
+U.occ = { spr: makeSpring(1, 50, 14.5), blockedT: 0, clearT: 0, target: 1, tSm: 1 };
 window.__occFix = function(cp, p, dt){
   let bestT = 1;
   for (let i = 0; i < colliders.length; i++){
@@ -5219,11 +5275,16 @@ window.__occFix = function(cp, p, dt){
   }
   const step = Math.min(Math.max(dt || 0.016, 0), 0.05), O = U.occ;
   if (bestT < 1){
-    O.blockedT += step; O.clearT = 0;
-    if (O.blockedT >= 0.15) O.target = Math.max(bestT - 0.06, 0.12);
+    O.blockedT += step; O.clearT = Math.max(0, O.clearT - step * 2); // decay, not reset: one clear flicker frame must not release the pull-in
+    if (O.blockedT >= 0.15){
+      // smooth the hit distance first (see GAP-SHAKE FIX above): the
+      // target only ever follows the damped tSm, never raw bestT
+      O.tSm = dampF(O.tSm, clamp(bestT - 0.06, 0.12, 1), 6, step);
+      O.target = O.tSm;
+    }
   } else {
-    O.clearT += step; O.blockedT = 0;
-    if (O.clearT >= 0.3) O.target = 1;
+    O.clearT += step; O.blockedT = Math.max(0, O.blockedT - step * 2); // decay, not reset: one blocked flicker frame must not re-engage it
+    if (O.clearT >= 0.3){ O.target = 1; O.tSm = 1; }
   }
   O.spr.set(O.target);
   const k = O.spr.update(step);

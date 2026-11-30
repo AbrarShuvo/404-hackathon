@@ -50,7 +50,7 @@ python -m http.server 8000
 
 Then open <http://localhost:8000/404-hackathon/404.html>.
 
-Why above the repo? The pages use `<base href="/404-hackathon/">`, so the files expect to live at that path. Serve from the parent folder and the address matches.
+Why above the repo? The pages use relative paths like `assets/three.min.js`, so they work at the root and under `/404-hackathon/` alike. Serve from the parent folder and the address matches.
 
 ## Credits
 
