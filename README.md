@@ -2,6 +2,8 @@
 
 A 404 page you can get lost in.
 
+[Watch the 60-second demo](media/the-last-visitor-60s.mp4)
+
 ## Links
 
 - [Play it — try the broken link](https://abrarshuvo.github.io/404-hackathon/ghost)

@@ -2,6 +2,7 @@
 
 - **Live URL:** https://abrarshuvo.github.io/404-hackathon/
 - **Broken link (try it):** https://abrarshuvo.github.io/404-hackathon/ghost
+- **Demo video:** [Watch the 60-second demo](media/the-last-visitor-60s.mp4)
 - **Repo:** https://github.com/AbrarShuvo/404-hackathon
 - **Event:** 404 Hackathon by haX.baby, 29–30 November 2026
 
