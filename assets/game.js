@@ -744,6 +744,8 @@ const MusicSys = {
     } else this.setMode(this.desired(), true);
   }
 };
+
+
 "use strict";
 /* =====================================================================
    FOUR ZERO FOUR — The Last Visitor, THE ANIMATED WORLD.
@@ -3474,6 +3476,23 @@ function updateExplore(dt, t){
     _vc.copy(camPos); resolveCollisions(_vc, 0.5);
     camPos.lerp(_vc, 1 - Math.exp(-6 * dt));
     camPos.y = dampF(camPos.y, CAM_HEIGHT, 6, dt); // the follow height lock pauses during the fly-over, whose arc owns the height; on a skip it glides down instead of snapping
+    /* SWING FLOOR (camera-snap fix, follow stage): when she turns
+       or reverses, the desired camera point sweeps a wide arc
+       around her and the damped camPos cuts the CHORD of that arc —
+       for a few frames right after the turn the camera could pass
+       ~4 units from her (half the follow distance, houses filling
+       the frame) before swinging back out, even with no wall on
+       the line at all: a jump to a much closer view that has
+       nothing to do with occlusion. So the follow stage keeps a
+       minimum radius: inside 5.6 units, camPos is slid radially
+       out to 5.6 — a continuous slide along the circle, never a
+       positional jump, and no effect at all at the normal 8.6
+       follow distance or in the gap (where the glide settles
+       ~7.7-8.9). Only __occFix, below, may bring the camera closer
+       than this, and only slowly, when a wall truly blocks the
+       line (see its own settled floor). */
+    const flDx = camPos.x - p.x, flDz = camPos.z - p.z, flD = Math.hypot(flDx, flDz);
+    if (flD > 1e-4 && flD < 5.6){ const flS = 5.6 / flD; camPos.x = p.x + flDx * flS; camPos.z = p.z + flDz * flS; }
     if (window.__occFix) window.__occFix(camPos, p, dt); // a roof or wall on the camera->Nao line pulls the camera in front of it — on a spring, with delays (see __occFix): she is always visible, and the distance never jumps
   }
   camera.position.copy(camPos);
@@ -3573,6 +3592,32 @@ function animateEraser(dt, t, signedSpeed, menace){
   if (E.head) E.head.rotation.x = 0.1 + menace * 0.22 + Math.sin(t * 0.8) * 0.02; // his head drops toward her as he closes
 }
 let eraserSeen = 0, huntReliefT = 0, huntStepT = 0, huntAppearT = 8, huntMenace = 0;
+let eraserCamFade = 1; // smoothed CAMERA-CORRIDOR fade (see below)
+/* CAMERA-CORRIDOR FADE: the Eraser is ~3x Nao's height and keeps
+   3.2 units from her — when he stops on the camera->Nao line,
+   between the camera and her, he can hide most of her in a settled
+   view (worst in a narrow gap, where the camera sits close). He is
+   not a camera occluder — the occlusion raycast never sees him —
+   so instead HE fades: while he stands within ~1.1 units of the
+   camera->Nao segment, between her and the camera, his opacity is
+   multiplied toward 0.3, damped both ways so he ghosts out and
+   solidifies smoothly, never pops. Off the line he is untouched. */
+function eraserCorridorFade(np, dt){
+  if (!camera || !eraser) return eraserCamFade;
+  const ep = eraser.position;
+  const ax = camera.position.x - np.x, az = camera.position.z - np.z;
+  const len2 = ax * ax + az * az;
+  let goal = 1;
+  if (len2 > 0.25){
+    const tt = ((ep.x - np.x) * ax + (ep.z - np.z) * az) / len2; // 0 at Nao, 1 at the camera
+    if (tt > 0.1 && tt < 0.97){
+      const perp = Math.hypot(ep.x - (np.x + ax * tt), ep.z - (np.z + az * tt));
+      if (perp < 1.1) goal = 0.3;
+    }
+  }
+  eraserCamFade = dampF(eraserCamFade, goal, 4, dt);
+  return eraserCamFade;
+}
 function tickEraser(dt, t, spd){
   if (!eraser || !naoRefs.group) return;
   const ep = eraser.position, np = naoRefs.group.position;
@@ -3593,7 +3638,7 @@ function tickEraser(dt, t, spd){
     eraserHeading = dampAngle(eraserHeading, Math.atan2(dx, dz), 2.5, dt); // he turns his whole body, eased — never a snap
     eraser.rotation.y = eraserHeading;
     animateEraser(dt, t, 0, 0);
-    eraserMats.forEach(m => m.opacity = clamp(1.15 - distE / 26, 0.45, 0.95));
+    eraserMats.forEach(m => m.opacity = clamp(1.15 - distE / 26, 0.45, 0.95) * eraserCorridorFade(np, dt));
     return;
   }
   huntReliefT = Math.max(0, huntReliefT - dt);
@@ -3652,7 +3697,7 @@ function tickEraser(dt, t, spd){
   if (hSpeed > 0 && nd2 < 16 && huntStepT <= 0){ AudioSys.hunterStep(clamp(1 - nd2 / 16, 0.08, 1)); huntStepT = 1.0 + Math.random() * 1.3; } // irregular — a drag in the fog, never a marching beat
   /* visible dread: solid in the fog as he closes, his 404 glaring —
      at looming distance he is unmistakable, and that is the point */
-  const op = clamp(1.2 - nd2 / 22, 0.34, 0.96) * (1 - eraserSeen * 0.18);
+  const op = clamp(1.2 - nd2 / 22, 0.34, 0.96) * (1 - eraserSeen * 0.18) * eraserCorridorFade(np, dt); // corridor fade last: on the camera->Nao line he ghosts, so a settled view never leaves her hidden behind him
   eraserMats.forEach(m => m.opacity = op);
 }
 
@@ -4212,6 +4257,8 @@ function boot(){
 }
 boot();
 
+
+
 /* =====================================================================
    UPGRADE PASS — lighting/camera/HUD/sound/performance layer.
    Hooks the existing game through its globals; changes nothing about
@@ -4332,9 +4379,9 @@ addEventListener("keydown", ()=>{ U.intro.active = false; }, true);
    jumped in and out every frame: the shake. Now the desired
    distance is only a TARGET:
      · the camera pulls in only after the line has been blocked
-       continuously for 0.15 s;
+       continuously for a while;
      · it moves back out only after the line has been clear
-       continuously for 0.3 s;
+       continuously for a while;
      · and the distance itself rides a spring, so even a real
        pull-in is a glide, never a jump.
    GAP-SHAKE FIX (the spring alone was not enough): threading a
@@ -4343,15 +4390,52 @@ addEventListener("keydown", ()=>{ U.intro.active = false; }, true);
    wildly frame to frame (0.2 -> 0.85 -> 0.35) — feeding it straight
    into the target made the spring pump the camera distance in and
    out: the shake Abrar kept reporting. Three changes:
-     · the raw hit distance is SMOOTHED (tSm, damped at 6/s) before
-       it may become the target, so corner flicker averages out;
+     · the raw hit distance is SMOOTHED (tSm) before it may become
+       the target, so corner flicker averages out;
      · the blocked/clear timers DECAY on opposite frames instead of
        resetting to zero, so a single flicker frame at a gap mouth
        can neither engage nor release the pull-in;
-     · the spring is critically damped (stiffness 50, damping 14.5,
-       ratio ~1.0): it glides to the target with no overshoot and
-       no oscillation of its own. */
-U.occ = { spr: makeSpring(1, 50, 14.5), blockedT: 0, clearT: 0, target: 1, tSm: 1 };
+     · the spring is critically damped: it glides to the target
+       with no overshoot and no oscillation of its own.
+   CAMERA-SNAP FIX (the smoothing alone was still too eager): in a
+   narrow gap the line can stay blocked for a second or more while
+   she walks and the follow camera swings — long enough for the old
+   0.15 s engage delay and the fast (6/s) target chase to drag the
+   camera to HALF distance in the frames right after she moves,
+   houses and roofs filling the frame, then let it spring back out
+   when she stops and the line clears. A transient blockage must
+   never get that far. Now:
+     · the engage delay is 0.5 s of CONTINUOUS blockage — a corner
+       sweeping the line while she walks or turns cannot start a
+       pull-in at all;
+     · the smoothed target may only CLOSE at 0.26 of the full
+       distance per second (a hard rate limit, not a damp): even a
+       genuinely blocked line needs ~2.5 s of unbroken blockage to
+       dolly from full distance to a close view, by which time she
+       has either left the gap or truly settled behind the wall —
+       and then the close view arrives as one slow glide. If the
+       hit point retreats while still blocked, the target recovers
+       faster (damped at 3/s), so a deepening-then-shallowing sweep
+       nets out near full distance;
+     · the release delay is 0.45 s and the spring is much softer
+       (stiffness 16, damping 8.2, ratio ~1.0): the return to full
+       distance is the same kind of slow glide as the way in;
+     · the applied scale has an absolute floor (4.7 units while
+       blockage is fresh, easing to 2.4 once blockage has been
+       unbroken for 3 s — see SETTLED FLOOR below), so the
+       multiplicative pull-in can never collapse the camera
+       onto her when the follow stage hands it a short segment.
+       The floor itself GLIDES between 4.7 and 2.4 (rate-limited
+       in floorSm): an earlier version flipped it at the 3 s mark
+       and the applied scale jumped in a single frame — the exact
+       settled-view snap this stage must never produce.
+   The Eraser is NOT an occluder here and never was: he adds no
+   collider, so this raycast (buildings and large props only, the
+   >= 1.6 size filter keeps out sign posts, pillars and stones)
+   cannot see him. His habit of standing between the camera and
+   Nao in a settled view is handled where his opacity is set — see
+   eraserCorridorFade in tickEraser. */
+U.occ = { spr: makeSpring(1, 16, 8.2), blockedT: 0, clearT: 0, target: 1, tSm: 1, floorSm: 4.7 };
 window.__occFix = function(cp, p, dt){
   let bestT = 1;
   for (let i = 0; i < colliders.length; i++){
@@ -4368,19 +4452,74 @@ window.__occFix = function(cp, p, dt){
   const step = Math.min(Math.max(dt || 0.016, 0), 0.05), O = U.occ;
   if (bestT < 1){
     O.blockedT += step; O.clearT = Math.max(0, O.clearT - step * 2); // decay, not reset: one clear flicker frame must not release the pull-in
-    if (O.blockedT >= 0.15){
-      // smooth the hit distance first (see GAP-SHAKE FIX above): the
-      // target only ever follows the damped tSm, never raw bestT
-      O.tSm = dampF(O.tSm, clamp(bestT - 0.06, 0.12, 1), 6, step);
+    if (O.blockedT >= 0.5){
+      // CAMERA-SNAP FIX: the target follows tSm, and tSm may only
+      // CLOSE at 0.26/s (see the header above) — never the raw hit
+      // distance, never a fast damp. A hit point that retreats while
+      // the line is still blocked recovers at 3/s, so a corner sweep
+      // that deepens then shallows leaves the camera near full
+      // distance instead of dragged halfway in.
+      const goal = clamp(bestT - 0.06, 0.12, 1);
+      O.tSm = goal < O.tSm ? Math.max(goal, O.tSm - 0.26 * step) : dampF(O.tSm, goal, 3, step);
       O.target = O.tSm;
     }
   } else {
     O.clearT += step; O.blockedT = Math.max(0, O.blockedT - step * 2); // decay, not reset: one blocked flicker frame must not re-engage it
-    if (O.clearT >= 0.3){ O.target = 1; O.tSm = 1; }
+    if (O.clearT >= 0.45){ O.target = 1; } // the soft spring glides the distance back out; tSm keeps its value, so a quick re-block resumes the slow close from where it left off instead of restarting deep
   }
   O.spr.set(O.target);
-  const k = O.spr.update(step);
-  if (k < 0.999){ cp.x = p.x + (cp.x - p.x) * k; cp.z = p.z + (cp.z - p.z) * k; }
+  let k = O.spr.update(step);
+  /* SETTLED FLOOR GLIDE: the floor's TARGET is still binary —
+     4.7 while blockage is fresh, 2.4 once blockedT reaches 3 s —
+     but the floor that is actually applied (O.floorSm) may only
+     MOVE toward that target at 0.75 units per second, in either
+     direction. The full 4.7 -> 2.4 descent therefore takes ~3.1 s
+     of continuous glide starting at the 3 s mark, and the climb
+     back to 4.7 when blockage ends is the same slow glide in
+     reverse. Because floorSm changes by at most 0.75 * step per
+     frame, the scale it forces (floorSm / ocD) can never jump in
+     a single frame at the threshold — or at any other settled-
+     view transition — no matter how blockedT flickers. */
+  const floorWant = O.blockedT >= 3 ? 2.4 : 4.7;
+  if (typeof O.floorSm !== "number") O.floorSm = 4.7;
+  const fMaxStep = 0.75 * step;
+  O.floorSm += clamp(floorWant - O.floorSm, -fMaxStep, fMaxStep);
+  if (k < 0.999){
+    /* SETTLED FLOOR (camera-snap fix, occlusion stage): the pull-in
+       scales whatever distance the follow stage handed over — and
+       in a narrow gap that distance is itself short and shrinking
+       (the collision glide parks the camera on a house face a few
+       units from her, the follow damp then drags it along the
+       segment), so a multiplicative scale fed back on its own
+       output collapsed the camera all the way onto her (measured:
+       0.2 units — inside her near plane, she vanished) in a settled
+       view behind a house. The scale therefore has an absolute
+       floor: it may never leave the camera closer than the
+       gliding floor (floorSm, updated above) — 4.7 units while
+       blockage is fresh, easing down to no closer than 2.4 units
+       after 3 s of unbroken blockage (a genuinely settled view in
+       front of the wall — close, but she is framed and visible,
+       and the way back out is the same slow glide). The floor is
+       read from floorSm, never from the binary blockedT >= 3
+       test, so nothing about this stage changes discontinuously
+       at the 3 s mark. */
+    const ocDx = cp.x - p.x, ocDz = cp.z - p.z, ocD = Math.hypot(ocDx, ocDz);
+    const floorD = O.floorSm;
+    if (ocD > 1e-4 && ocD * k < floorD) k = Math.min(1, floorD / ocD);
+    if (k < 0.999){
+      cp.x = p.x + ocDx * k; cp.z = p.z + ocDz * k;
+      /* the height eases by the same factor, toward her head
+         height (1.35, the look target's height): a purely
+         horizontal pull-in at the full follow height parks the
+         camera inside the occluding house's roof, looking down
+         over its roof slab — the slab fills the frame and she is
+         hidden BELOW it even though no wall is on the line.
+         Easing down as it dollies in puts the sightline under the
+         roof and on her; as k returns to 1 the height comes back
+         with it, the same glide in reverse. */
+      cp.y = 1.35 + (cp.y - 1.35) * k;
+    }
+  }
 };
 /* ---------- letter pickup: sparks + fly-to-HUD + rising chime caption ---------- */
 window.__onLetter = function(k){
@@ -5045,6 +5184,8 @@ requestAnimationFrame(loop1B);
 /* phones: cap pixel ratio at 1 */
 try { if (renderer && (IS_TOUCH || Math.min(innerWidth, innerHeight) < 500)) renderer.setPixelRatio(1); } catch(e){}
 })();
+
+
 
 /* =====================================================================
    FINAL PASS — the instant-404 card's own behaviour: the four
