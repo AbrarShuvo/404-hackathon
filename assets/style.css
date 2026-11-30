@@ -486,6 +486,30 @@ body.game-done .skipGameBtn,body.mode-void .skipGameBtn{display:none!important}
   border:1px solid var(--line);border-left:3px solid var(--red);padding:.42rem .7rem;pointer-events:none}
 #hudTag b{color:var(--red)}
 body.mode-explore #hudTag{display:block}
+#hudTag.foundTag b{color:var(--phosphor)}
+/* ---------- the on-screen address bar: fades in as the ending
+   begins and repairs itself letter by letter in front of the
+   player — the real URL changes too (history.replaceState in
+   __finishHome), but this is the repair you can SEE on the page,
+   inside the sandboxed frame where no browser chrome shows. -- */
+#addrRepair{display:none;position:fixed;top:.7rem;left:50%;transform:translateX(-50%);z-index:96;
+  align-items:center;gap:.55rem;max-width:min(34rem,94vw);pointer-events:none;
+  background:rgba(18,9,12,.88);border:1px solid var(--line);border-radius:2rem;padding:.42rem .8rem;
+  opacity:0;transition:opacity .6s ease;font-family:var(--mono)}
+body.mode-explore #addrRepair{display:flex}
+#addrRepair.on{opacity:1}
+#addrRepair .addrDots{display:flex;gap:.3rem;flex:none}
+#addrRepair .addrDots i{width:.5rem;height:.5rem;border-radius:50%;background:rgba(241,230,214,.35);display:block}
+#addrRepair .addrPill{display:flex;align-items:center;gap:.15rem;background:rgba(241,230,214,.1);
+  border:1px solid rgba(241,230,214,.25);border-radius:1rem;padding:.22rem .7rem;min-width:0}
+#addrText{font-size:.85rem;letter-spacing:.04em;color:var(--bone);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#addrRepair .addrCaret{width:.5em;height:1em;background:var(--red);flex:none;animation:addrBlink 1s steps(1) infinite}
+#addrRepair.found .addrCaret{display:none}
+@keyframes addrBlink{50%{opacity:0}}
+#addrState{font-size:.72rem;font-weight:700;letter-spacing:.14em;color:var(--red);flex:none}
+#addrRepair.found #addrState{color:var(--phosphor)}
+#addrRepair.found #addrText{color:var(--phosphor)}
+@media(max-width:760px){#addrRepair{top:8.8rem;padding:.34rem .55rem;gap:.4rem}#addrText{font-size:.74rem}#addrState{font-size:.62rem}}
 /* letter slots + one-line objective */
 #letterHud{display:none;position:fixed;top:3.95rem;left:.6rem;z-index:96;pointer-events:none}
 body.mode-explore #letterHud{display:block}

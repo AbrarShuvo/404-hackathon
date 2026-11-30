@@ -745,7 +745,6 @@ const MusicSys = {
   }
 };
 
-
 "use strict";
 /* =====================================================================
    FOUR ZERO FOUR — The Last Visitor, THE ANIMATED WORLD.
@@ -944,6 +943,18 @@ function buildFlowers(){
   scene3.add(flowerGroup);
 }
 let flowerGroup = null, cheerT = -1; // cheerT >= 0 while the transformation plays out in front of her
+/* ---------- THE ENDING, STAGED — one gradual transformation for
+   BOTH ways home (the letters placed at the Town Entrance, or
+   Skip game). endingT counts sim-seconds since placeLetters ran;
+   tickWorld drives beauty, the window light wave, the lamplighter,
+   the signs and the on-screen address repair from its progress
+   over ENDING_DUR seconds. Nothing about the Happy City arrives
+   in one frame any more: no instant palette swap, no all-at-once
+   windows, no vanished Eraser, no silent URL change. ---------- */
+const ENDING_DUR = 10;
+let endingT = -1, endingBeautyFrom = 0, endingStep = 0, endingToCity = false;
+let endingWinQueue = [], endingWinLit = 0;
+let addrFrames = [], lampRaiseSm = 0, voidPending = -1; // voidPending: sim-seconds until the void, set only when the transformation COMPLETES
 /* --- THE SCARY TOWN (step 1 of the upgrade): the blood moon, the
    red eyes, the crows, the palace, the iron town gate, the haunted
    tree's dead branches. All of it lives only while the town is
@@ -958,6 +969,7 @@ let palaceWinMats = [];
 let manorWins = [], manorSwapT = 26; // THE MANOR (the old palace, reworked): lit windows with flat silhouette figures — see buildPalace / tickManor
 let naoHeading = Math.PI, turnVel = 0, speedSm = 0; // camera-relative walk state: her facing angle, eased turn rate (for the bank/head-lead), eased speed
 let gateSign = null, plateSign = null, entranceSign = null, fountainMat = null, eraser = null, eraserMats = [], eraserTag = null, cat = null, catTail = null;
+let flipSigns = []; // the in-world "404 / NOT FOUND" signs, flipped to FOUND at the end of the ending (see runEndingBeats)
 let eraserRefs = null, eraserHeading = 0, eraserPhase = 0, eraserSpdSm = 0, eraserLeanSm = 0, eraserHemSm = 0, eraserArmSm = 0; // the hunter's own gait state
 let deadTrees = []; // haunted dead trees, swaying stiffly in tickScary
 let fogBanks = []; // slow 3D fog banks drifting through the streets
@@ -1707,7 +1719,9 @@ function buildWorld(){
   function notice(txt, fontPx, w){
     const s = makeSign(512, 256, "#170c10", "#f1e6d6", fontPx);
     s.setText(txt);
-    return new THREE.Mesh(new THREE.PlaneGeometry(w || 1.7, (w || 1.7) / 2), new THREE.MeshBasicMaterial({ map: s.tex }));
+    const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w || 1.7, (w || 1.7) / 2), new THREE.MeshBasicMaterial({ map: s.tex }));
+    mesh.userData.sign = s; // kept so the ending can flip the notice to FOUND
+    return mesh;
   }
   const n1 = notice("NOT FOUND", 96); n1.position.set(-6.34, 1.7, 3.0); n1.rotation.y = Math.PI / 2; scene3.add(n1);
   const n2 = notice("404", 150, 1.5); n2.position.set(6.34, 1.9, -8.5); n2.rotation.y = -Math.PI / 2; scene3.add(n2);
@@ -1721,6 +1735,10 @@ function buildWorld(){
   const psBack = psMesh.clone(); psBack.rotation.y = Math.PI; psBack.position.z = -0.02; post.add(psBack);
   post.position.set(4.3, 0, 11.5); post.rotation.y = -0.3;
   scene3.add(post);
+  /* the street's own 404 signs are part of the ending: when the
+     address is repaired they flip to FOUND with everything else,
+     instead of staying "404 · NOT FOUND" in the Happy City */
+  flipSigns = [{ sign: ps, to: "FOUND" }, { sign: n1.userData.sign, to: "FOUND" }, { sign: n2.userData.sign, to: "FOUND" }, { sign: n3.userData.sign, to: "FOUND" }];
   // 404 worn into the street itself, right where she starts walking
   const decalTex = canvasTex(512, 256, (g)=>{
     g.clearRect(0, 0, 512, 256);
@@ -2021,7 +2039,7 @@ function tickManor(dt, t){
   const ending = quest.home || IS_HOME_PATH;
   for (const w of manorWins){
     const target = ending ? 0.95 : (w.lit ? 0.8 : 0);
-    w.cur = lerp(w.cur, target, 1 - Math.exp(-dt * (ending ? 0.8 : 0.45)));
+    w.cur = lerp(w.cur, target, 1 - Math.exp(-dt * (ending ? (endingT >= 0 ? 0.32 : 0.8) : 0.45))); // while the staged ending runs, the manor lights up on the ending's clock too — not in ~3s
     if (Math.abs(w.cur - target) < 0.004) w.cur = target;
     w.glowMat.opacity = w.cur;
     w.figMat.opacity = clamp(w.cur * 1.5, 0, 1);
@@ -2660,15 +2678,32 @@ function tickHole(dt, t){
    the score warms — and the Eraser slows, softens, and at the
    fourth letter stops hunting and becomes petals and light. -- */
 let litCount = 0, litOrderAll = [];
+/* windows never snap on any more: igniting a window starts a
+   ~1.1s fade-up (a negative v is a stagger delay, so a quarter of
+   the town lights as a ripple of individual windows, one by one,
+   not as one flat block). tickWinFades runs inside tickWorld. */
+const winFades = [];
+function igniteWindow(wm, delay){
+  wm.emissive.setHex(0xff7a52);
+  wm.color.setHex(0x5a2c22);
+  wm.emissiveIntensity = 0;
+  winFades.push({ m: wm, v: -(delay || 0) });
+}
+function tickWinFades(dt){
+  for (let i = winFades.length - 1; i >= 0; i--){
+    const f = winFades[i];
+    f.v += dt / 1.1;
+    if (f.v < 0) continue;
+    const e = clamp(f.v, 0, 1);
+    f.m.emissiveIntensity = 0.95 * (e * e * (3 - 2 * e));
+    if (f.v >= 1){ f.m.emissiveIntensity = 0.95; winFades.splice(i, 1); }
+  }
+}
 function lightNextQuarter(){
   if (!litOrderAll.length) litOrderAll = windowsAll.slice().sort(()=> Math.random() - 0.5);
   const per = Math.ceil(litOrderAll.length / 4);
   const upto = Math.min(litCount + per, litOrderAll.length);
-  for (let i = litCount; i < upto; i++){
-    litOrderAll[i].emissive.setHex(0xff7a52);
-    litOrderAll[i].emissiveIntensity = 0.95;
-    litOrderAll[i].color.setHex(0x5a2c22);
-  }
+  for (let i = litCount; i < upto; i++) igniteWindow(litOrderAll[i], (i - litCount) * 0.09);
   litCount = upto;
 }
 function onLetterFound(){
@@ -2701,6 +2736,17 @@ function onLetterFound(){
 /* step 6 of the outline: the letters are placed at the Town
    Entrance, the name is restored — HOMETOWN — and the town, and
    the Eraser, transform fully. Then the void. */
+function buildAddrFrames(){
+  /* the on-screen repair, frame by frame: the typed path morphs
+     into /home one character position at a time (the same frames
+     __finishHome steps the real URL through) */
+  addrFrames = [];
+  const from = BROKEN_PATH || "/", to = "/home";
+  if (from === to || from === "/"){ addrFrames = [to]; return; }
+  for (let k = 0; k <= to.length; k++) addrFrames.push(to.slice(0, k) + from.slice(k));
+  for (let k = to.length + 1; k <= from.length; k++) addrFrames.push(to + from.slice(k));
+  if (!addrFrames.length) addrFrames = [to];
+}
 function placeLetters(toCity){
   quest.home = true;
   document.body.classList.add("game-done"); // the hunt is over, however it ended: every Skip game button goes away
@@ -2710,39 +2756,94 @@ function placeLetters(toCity){
     if (letterState[k]) letterState[k].got = false;
   }
   eMode = "hidden";
-  if (entranceSign) entranceSign.setText("HOMETOWN");
-  if (gateSign) gateSign.setText("HOME");
-  if (plateSign) plateSign.setText("HOME");
-  beautyTarget = 1; lampOnTarget = 1; setSun(1); setWarm(1);
+  /* the signs are NOT rewritten here any more: the mailbox plate,
+     the entrance name, the gate's 404 and the street's NOT FOUND
+     signs all flip at their own beat of the staged ending, driven
+     by runEndingBeats in tickWorld — nothing changes in one frame */
+  beautyTarget = 1; lampOnTarget = 1; // sun/warm are driven per-frame from the ending's progress in tickWorld, not jumped to 1 here
   rainTarget = 0;
-  /* THE CHEERFUL CITY ARRIVES, in front of her: the neighbours and
-     the dog come out into the lit streets, and from here on they
-     greet her exactly as they do at /home. It is not hidden and it
-     is not a cutscene — she can walk into it the moment it appears,
-     and the void that follows offers "See the cheerful city". */
-  npcs.forEach(n => { n.group.visible = true; });
+  /* THE CHEERFUL CITY ARRIVES — GRADUALLY, in front of her: the
+     neighbours and the dog come out one by one across the second
+     half of the transformation (runEndingBeats), and from here on
+     they greet her exactly as they do at /home. It is not hidden
+     and it is not a cutscene — she stays standing in the street,
+     camera untouched, and can walk into it as it forms around her. */
   document.body.classList.add("beautiful");
-  lightNextQuarter(); // the last quarter of the windows
+  /* the windows do NOT snap on: every still-dark window is queued
+     and lit one by one across the transformation (tickWorld) */
+  if (!litOrderAll.length) litOrderAll = windowsAll.slice().sort(()=> Math.random() - 0.5);
+  endingWinQueue = litOrderAll.slice(litCount);
+  endingWinLit = 0;
   setSunny(true);
-  cheerT = 0; // the transition now plays out in front of her over ~5s (tickWorld): fog lifts, red drains, green floods in
-  $("scene").classList.add("cheerflash");
-  setTimeout(()=> $("scene").classList.remove("cheerflash"), 1800);
+  cheerT = 0;
+  /* THE STAGED ENDING STARTS: from this frame, tickWorld drives
+     the whole transformation off endingT over ENDING_DUR seconds —
+     the same clock, the same beats, for the earned placing and
+     for Skip game (skipGame calls this same function). */
+  endingT = 0; endingBeautyFrom = beauty; endingStep = 0; endingToCity = !!toCity;
+  buildAddrFrames();
+  { const ar = $("addrRepair");
+    if (ar){ ar.classList.remove("on", "found");
+      const at = $("addrText"); if (at) at.textContent = BROKEN_PATH;
+      const as2 = $("addrState"); if (as2) as2.textContent = "404 · NOT FOUND"; } }
   if (window.__onPlace) window.__onPlace(); // the letters click into the sign; the watcher becomes the lamplighter
   AudioSys.setCheerful(true); // SOUND SWITCHES: the haunted tracks fade out, "Hymn to the Dawn" fades in (MusicSys)
   AudioSys.whoosh();
-  setTimeout(()=> AudioSys.woof(), 1500); // the dog answers
-  if (eraser){ eraser.rotation.y = 0.6; eraserHeading = 0.6; }
+  setTimeout(()=> AudioSys.woof(), 6000); // the dog answers — when the dog is actually out (second half of the transformation)
   $("statusChip").classList.add("ok");
-  if (window.__finishHome) window.__finishHome(); // the tab title becomes "Home" and the address bar repairs itself, letter by letter
+  if (window.__finishHome) window.__finishHome(); // the tab title becomes "Home" and the real address bar repairs itself, letter by letter — the on-screen bar in #addrRepair mirrors it visibly
   $("statusChipText").textContent = "200 OK — in the story · real status: 404";
   updateGoal();
   if (toCity){
     /* SKIPPED HERE: no void — the transformation plays out in the
-       street and she stays standing in the Happy City it becomes */
-    setTimeout(()=>{ if (state.mode === "explore" && quest.home) caption("The Happy City — warm lights, neighbours out, the dog underfoot. Walk around and say hello."); }, 1600);
+       street and she stays standing in the Happy City it becomes.
+       The final caption is the ending's own last beat. */
   } else {
-    setTimeout(()=> startVoid(), 3200);
+    /* the void waits until the transformation has fully played
+       out in the street (it used to cut in at 3.2s, mid-change).
+       It is scheduled on the SIM clock — tickWorld sets voidPending
+       when the ending completes — never on a wall-clock timeout,
+       so at any frame rate or game speed the void can only start
+       after the Happy City has finished arriving. */
   }
+}
+/* ---------- THE ENDING'S BEATS — run from tickWorld while the
+   staged ending plays. p is the transformation's progress 0..1.
+   Each beat fires once, in order: captions that narrate what is
+   visibly happening, the signs flipping, the neighbours coming
+   out one by one, and the on-screen address bar repairing itself
+   letter by letter. Identical for the earned path and Skip. -- */
+function runEndingBeats(p){
+  /* neighbours + the dog: out one by one across the second half */
+  if (npcs.length){
+    const frac = clamp((p - 0.55) / 0.4, 0, 1);
+    const showN = Math.floor(frac * npcs.length + 0.0001);
+    for (let i = 0; i < showN; i++) if (!npcs[i].group.visible) npcs[i].group.visible = true;
+    if (p >= 0.97) npcs.forEach(n => { n.group.visible = true; });
+  }
+  /* the on-screen address bar: fades in, then repairs itself */
+  const ar = $("addrRepair");
+  if (ar && addrFrames.length){
+    if (p >= 0.26) ar.classList.add("on");
+    if (p >= 0.3){
+      const rp = clamp((p - 0.3) / 0.55, 0, 1);
+      const idx = Math.min(addrFrames.length - 1, Math.floor(rp * addrFrames.length));
+      const at = $("addrText"); if (at && at.textContent !== addrFrames[idx]) at.textContent = addrFrames[idx];
+    }
+  }
+  if (endingStep === 0 && p >= 0.02){ endingStep = 1; caption("H · O · M · E — the last letters click into the sign, one by one."); }
+  else if (endingStep === 1 && p >= 0.2){ endingStep = 2; caption("The fog lifts. Colour comes back down the street — and window by window, the lights follow."); }
+  else if (endingStep === 2 && p >= 0.45){ endingStep = 3; if (plateSign) plateSign.setText("HOME"); caption("The Eraser stops. His coat of deleted pages opens into petals…"); }
+  else if (endingStep === 3 && p >= 0.6){ endingStep = 4; caption("…a hat settles on his head, a lantern rises in his hand. He was the lamplighter all along."); }
+  else if (endingStep === 4 && p >= 0.7){ endingStep = 5; if (entranceSign) entranceSign.setText("HOMETOWN"); caption("The address repairs itself, letter by letter…"); }
+  else if (endingStep === 5 && p >= 0.88){ endingStep = 6;
+    if (gateSign) gateSign.setText("HOME");
+    flipSigns.forEach(f => { try { f.sign.setText(f.to); } catch(e){} });
+    const ht = $("hudTag"); if (ht){ ht.innerHTML = "<b>FOUND</b> · /home"; ht.classList.add("foundTag"); }
+    if (ar){ ar.classList.add("found"); const as3 = $("addrState"); if (as3) as3.textContent = "FOUND"; const at2 = $("addrText"); if (at2) at2.textContent = "/home"; }
+    caption("404 → FOUND. The town is home again.");
+  }
+  else if (endingStep === 6 && p >= 0.99){ endingStep = 7; if (endingToCity) caption("The Happy City — warm lights, neighbours out, the dog underfoot. Walk around and say hello."); }
 }
 /* ---------- SKIP GAME — for anyone who does not want the hunt.
    Every letter counts as found (the HUD slots fill), the world
@@ -2783,6 +2884,13 @@ function applyBeautifulTown(){
   AudioSys.setCheerful(true); // the living town's sound from the first frame: "Hymn to the Dawn" alone
 }
 function resetTown(){
+  /* a fresh hunt starts fully haunted — including every piece of
+     the staged ending: no leftover lit windows, no repaired
+     address bar, no FOUND tag, the Eraser un-transformed */
+  endingT = -1; endingWinQueue = []; endingWinLit = 0; winFades.length = 0; lampRaiseSm = 0; voidPending = -1;
+  { const ht = $("hudTag"); if (ht){ ht.innerHTML = "<b>404</b> · Page not found"; ht.classList.remove("foundTag"); }
+    const ar = $("addrRepair"); if (ar) ar.classList.remove("on", "found");
+    try { if (typeof U !== "undefined"){ U.tipDone = false; U.tipT = -1; } } catch(e){} }
   windowsAll.forEach(wm => { wm.emissive.setHex(0x000000); wm.emissiveIntensity = 0; wm.color.setHex(0x120a0e); });
   palaceWinMats.forEach(wm => { wm.emissive.setHex(0x30060a); wm.emissiveIntensity = 1; }); // the palace windows keep a faint dead-red glimmer — something is in there
   litCount = 0; litOrderAll = [];
@@ -2907,6 +3015,7 @@ function tickWorld(dt, t){
   tickHole(dt, t);
   tickScary(dt, t);
   tickManor(dt, t);
+  tickWinFades(dt);
   if (treeTop){ // the great tree breathes with the same gusts as the dead trees and the gate — one wind for the whole town
     const g2 = gustAt(t);
     treeTop.rotation.z = (Math.sin(t * 0.8) * 0.02 + Math.sin(t * 1.9 + 0.6) * 0.007) * (0.35 + g2);
@@ -2914,8 +3023,34 @@ function tickWorld(dt, t){
   }
   if (eBranch && eMode === "branch"){ eBranch.rotation.z = Math.sin(t * 1.1) * 0.09; eBranch.scale.setScalar(2.1 * (1 + 0.07 * Math.sin(t * 2.6))); }
   if (catTail) catTail.rotation.x = Math.sin(t * 1.8) * 0.35 - 0.3;
-  /* beauty turns slowly — about six seconds from dead to beautiful */
-  beauty = lerp(beauty, beautyTarget, 1 - Math.exp(-dt * (cheerT >= 0 ? 0.85 : 0.55)));
+  /* beauty turns slowly — about six seconds from dead to beautiful.
+     During the ending it does not lerp at all: it is DRIVEN by the
+     staged transformation's own clock, from wherever it was when
+     the letters were placed to full over ENDING_DUR seconds, so
+     the colour wave / sunrise takes the same visible time on the
+     earned path (from ~0.75) and on Skip game (from 0) — several
+     seconds of fog lifting and palette warming either way, with
+     the warm/sun film grades ramping on the same progress. */
+  if (endingT >= 0){
+    endingT += dt;
+    const ep = clamp(endingT / ENDING_DUR, 0, 1);
+    const ee = ep * ep * (3 - 2 * ep); // smoothstep: slow, fast, slow — a wave, not a ramp cut
+    beauty = endingBeautyFrom + (1 - endingBeautyFrom) * ee;
+    setWarm(ep); setSun(ep);
+    /* the window light wave: still-dark windows ignite one by one
+       across the first ~85% of the transformation */
+    if (endingWinQueue.length && endingWinLit < endingWinQueue.length){
+      const should = Math.floor(clamp(endingT / (ENDING_DUR * 0.85), 0, 1) * endingWinQueue.length);
+      while (endingWinLit < should){ igniteWindow(endingWinQueue[endingWinLit], 0); endingWinLit++; litCount++; }
+    }
+    runEndingBeats(ep);
+    if (ep >= 1){ endingT = -1; beauty = 1; beautyTarget = 1; if (!endingToCity) voidPending = 1.4; }
+  } else {
+    beauty = lerp(beauty, beautyTarget, 1 - Math.exp(-dt * 0.55));
+  }
+  /* the void, on the sim clock: only ever after the transformation
+     above has completed, plus a held breath in the finished city */
+  if (voidPending > 0){ voidPending -= dt; if (voidPending <= 0 && state.mode === "explore" && quest.home){ voidPending = -1; startVoid(); } }
   if (cheerT >= 0){ cheerT += dt; if (cheerT > 6.5) cheerT = -1; }
   /* THE FLOOD, in front of her: every registered surface repaints
      from its maroon dead colour to its palette cheerful colour as
@@ -2944,7 +3079,7 @@ function tickWorld(dt, t){
     const rs = 1 + 0.15 * Math.sin(t * 2.6 + mk.ph); mk.ring.scale.set(rs, rs, 1);
   });
   doorGlowMats.forEach(m => { m.emissiveIntensity = 0.25 + beauty * 1.15 + 0.08 * Math.sin(t * 7); });
-  if (Math.abs(beauty - beautyTarget) < 0.002) beauty = beautyTarget;
+  if (endingT < 0 && Math.abs(beauty - beautyTarget) < 0.002) beauty = beautyTarget;
   /* the lamps: dead dark until lampOnTarget rises with the letters,
      then warm, with the same living flicker as any real flame.
      lampOnT itself eases toward the target — nothing snaps on. */
@@ -2991,6 +3126,14 @@ function tickWorld(dt, t){
       const s = 0.4 + beauty * 0.9; p.scale.set(s, s, s);
     }
   });
+  /* the lamplighter's raise: a damped 0..1 that follows beauty past
+     the halfway mark — it poses the Eraser's arm (tickEraser) and
+     raises his lantern (the helpers tick). Damped, never a snap. */
+  /* gated on the placing itself: while the hunt is still on he only
+     begins to soften (a quarter of the raise at most, as the letters
+     light the town) — the full lamplighter's raise is the ending's */
+  const lrTarget = clamp((beauty - 0.5) / 0.3, 0, 1) * ((quest.home || IS_HOME_PATH) ? 1 : 0.25);
+  lampRaiseSm = lerp(lampRaiseSm, lrTarget, 1 - Math.exp(-dt * 2.2));
   // the un-found letters bob AND pulse where they wait — breathing
   // beacons: the pulse is two beating sines (never a metronome) and
   // it drives the scale, the halo AND the real light together
@@ -3537,11 +3680,12 @@ function updateExplore(dt, t){
     }
   }
   if (IS_HOME_PATH || quest.home) tickGreetings();
-  // the Eraser leaves once the page is found
-  if (quest.home && eraser && eraserMats[0].opacity > 0){
-    eraser.position.z += dt * 1.1;
-    eraserMats.forEach(m => m.opacity = Math.max(0, m.opacity - dt * 0.22));
-  }
+  /* once the page is found the Eraser does NOT leave and does NOT
+     fade away (he used to drift off and dissolve here, which is
+     why the "transformation" read as a disappearance): he stays
+     in the street and becomes the lamplighter in front of her —
+     tickEraser poses him, tickWorld warms him, the helpers tick
+     settles his hat and raises his lantern. */
   tickEraser(dt, t, spd);
 }
 /* ---------- THE ERASER — THE HUNT ----------
@@ -3628,7 +3772,25 @@ function tickEraser(dt, t, spd){
   const dot = distE > 0.01 ? ((ep.x - np.x) * fx + (ep.z - np.z) * fz) / distE : 0;
   const facing = dot > 0.45 && distE < 26;
   eraserSeen = clamp(eraserSeen + (facing ? dt : -dt * 0.7), 0, 1);
-  if (quest.home || IS_HOME_PATH) { huntMenace = dampF(huntMenace, 0, 3, dt); AudioSys.setMenace(0); return; }
+  if (quest.home || IS_HOME_PATH) {
+    huntMenace = dampF(huntMenace, 0, 3, dt); AudioSys.setMenace(0);
+    /* THE LAMPLIGHTER, POSED: he turns to face her, eased — never a
+       snap — and as lampRaiseSm rises his right arm lifts the
+       lantern high while the left arm settles at his side. The
+       transformation is in his body, not only in a caption, and he
+       stays fully visible for all of it. */
+    eraserHeading = dampAngle(eraserHeading, Math.atan2(dx, dz), 2.5, dt);
+    eraser.rotation.y = eraserHeading;
+    animateEraser(dt, t, 0, 0);
+    if (eraserRefs){
+      const lr2 = lampRaiseSm * lampRaiseSm * (3 - 2 * lampRaiseSm);
+      eraserRefs.armR.rotation.x = lerp(eraserRefs.armR.rotation.x, -2.15, lr2);
+      eraserRefs.armL.rotation.x = lerp(eraserRefs.armL.rotation.x, 0.12, lr2);
+      eraserRefs.armR.rotation.z = lerp(eraserRefs.armR.rotation.z, -0.18, lr2);
+    }
+    eraserMats.forEach(m => m.opacity = clamp(1.15 - distE / 26, 0.45, 0.95) * eraserCorridorFade(np, dt));
+    return;
+  }
   /* he hunts only while the town is haunted. The moment the letters
      are placed (beautyTarget 1) the hunt is over — he stops where he
      stands and the transformation takes him (see tickWorld). */
@@ -4258,7 +4420,6 @@ function boot(){
 boot();
 
 
-
 /* =====================================================================
    UPGRADE PASS — lighting/camera/HUD/sound/performance layer.
    Hooks the existing game through its globals; changes nothing about
@@ -4599,12 +4760,23 @@ function buildHelpers(){
     sp.scale.set(26, 5.5, 1); sp.position.set((Math.random()-0.5)*22, 1.1, 14 - i * 6.5);
     scene3.add(sp); U.fogSprites.push(sp);
   }
-  /* the lamplighter's hat — appears as the Eraser turns gentle */
+  /* the lamplighter's hat — settles onto the Eraser as he turns gentle */
   U.hat = new THREE.Group();
   const hm = new THREE.MeshStandardMaterial({ color: 0x2a1a20, roughness: 0.8 });
   const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 0.05, 14), hm); U.hat.add(brim);
   const top = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.3, 0.42, 14), hm); top.position.y = 0.23; U.hat.add(top);
   U.hat.visible = false; scene3.add(U.hat);
+  /* the lamplighter's lantern — a framed, lit lantern that rises
+     in his right hand as he transforms (posed by lampRaiseSm) */
+  U.lamp = new THREE.Group();
+  const lframe = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.42, 0.3), hm); U.lamp.add(lframe);
+  const lcore = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.3, 0.2),
+    new THREE.MeshStandardMaterial({ color: 0xffc98a, emissive: 0xffa050, emissiveIntensity: 2.2 }));
+  U.lamp.add(lcore);
+  const ltop = new THREE.Mesh(new THREE.ConeGeometry(0.26, 0.18, 4), hm); ltop.position.y = 0.3; U.lamp.add(ltop);
+  U.lampLight = new THREE.PointLight(0xffb37a, 0, 9); U.lampLight.position.y = 0.1; U.lamp.add(U.lampLight);
+  U.lampGlow = glowSprite(2.6, 0); U.lamp.add(U.lampGlow);
+  U.lamp.visible = false; scene3.add(U.lamp);
 }
 buildHelpers();
 /* ---------- the hand-drawn ink map (SVG on paper) ----------
@@ -4903,12 +5075,37 @@ function uLoop(ts){
     const target = (facing > 0.55 && d < 11) ? 0.42 : 0.8;
     eraserMats.forEach(m => { m.opacity = lerp(m.opacity, target, 1 - Math.exp(-dt * 3)); });
   }
-  /* the lamplighter: hat appears with beauty, tips after the placing */
-  if (U.hat && eraser){ const show = beauty > 0.55;
-    U.hat.visible = show;
-    if (show){ U.hat.position.set(eraser.position.x, 3.28, eraser.position.z); U.hat.rotation.y = eraserHeading;
-      if (U.tipT >= 0){ U.tipT += dt; U.hat.rotation.x = Math.sin(clamp(U.tipT / 2.4, 0, 1) * Math.PI) * 0.55; if (U.tipT > 2.6) U.tipT = -1; }
-      else U.hat.rotation.x = 0; } }
+  /* the lamplighter: the hat does not pop in — as beauty crosses
+     the halfway mark it settles DOWN onto his head and grows to
+     full size, then tips once it has landed. The lantern rises
+     with his right arm, from his side to high beside his head,
+     its light growing with lampRaiseSm. All of it is gradual —
+     the transformation is something you watch happen to him. */
+  if (U.hat && eraser){
+    const hsrc = (quest.home || IS_HOME_PATH) ? beauty : beauty * 0.45; // the hat lands only once HOME is placed — during the hunt he merely softens, hatless
+    const hs = clamp((hsrc - 0.45) / 0.3, 0, 1), he = hs * hs * (3 - 2 * hs);
+    U.hat.visible = he > 0.02;
+    if (U.hat.visible){ U.hat.position.set(eraser.position.x, 3.28 + (1 - he) * 0.85, eraser.position.z); U.hat.rotation.y = eraserHeading;
+      const hsc = 0.35 + 0.65 * he; U.hat.scale.set(hsc, hsc, hsc);
+      if (he > 0.9 && U.tipT < 0 && !U.tipDone && typeof quest !== "undefined" && quest.home){ U.tipT = 0; U.tipDone = true; }
+      if (U.tipT >= 0 && he > 0.9){ U.tipT += dt; U.hat.rotation.x = Math.sin(clamp(U.tipT / 2.4, 0, 1) * Math.PI) * 0.55; if (U.tipT > 2.6) U.tipT = -1; }
+      else if (U.tipT < 0) U.hat.rotation.x = 0; }
+    if (U.lamp){
+      const lr3 = (typeof lampRaiseSm !== "undefined") ? lampRaiseSm : 0;
+      const le = lr3 * lr3 * (3 - 2 * lr3);
+      U.lamp.visible = le > 0.02 && eraserMats[0] && eraserMats[0].opacity > 0.03;
+      if (U.lamp.visible){
+        try {
+          eraser.updateMatrixWorld();
+          const hv = new THREE.Vector3(0.62, 0.55, 0.25).lerp(new THREE.Vector3(0.55, 3.6, 1.7), le);
+          U.lamp.position.copy(eraser.localToWorld(hv));
+        } catch(e){}
+        U.lamp.scale.setScalar(0.4 + 0.6 * le);
+        if (U.lampLight) U.lampLight.intensity = le * (1.6 + 0.25 * Math.sin(t * 9.3));
+        if (U.lampGlow) U.lampGlow.material.opacity = le * 0.5;
+      }
+    }
+  }
   /* the cat bolts when she gets close */
   if (cat){ if (!U.catHome) U.catHome = cat.position.clone();
     const cd = Math.hypot(cat.position.x - p.x, cat.position.z - p.z);
@@ -5184,7 +5381,6 @@ requestAnimationFrame(loop1B);
 /* phones: cap pixel ratio at 1 */
 try { if (renderer && (IS_TOUCH || Math.min(innerWidth, innerHeight) < 500)) renderer.setPixelRatio(1); } catch(e){}
 })();
-
 
 
 /* =====================================================================
