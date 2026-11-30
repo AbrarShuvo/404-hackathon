@@ -30,6 +30,12 @@ The town is named after the wrong address, and it grows a little differently for
 
 The music only loads after you turn Sound on. The address bar fixes itself at the end, letter by letter, into the home address.
 
+## Built with
+
+HTML for the page, CSS for how it looks, JavaScript for the game itself, and Three.js for the 3D town. The music is plain MP3 files.
+
+If GitHub shows this repo as HTML only, that is why: the CSS and JavaScript live inside the `.html` files, in `<style>` and `<script>` blocks. GitHub counts the file type, not what is inside the file.
+
 ## Accessibility
 
 You can play the whole thing with a keyboard. There is a text version of the story, captions for the important sounds, and the game respects reduced motion. The card and the help text come in English, Hindi, Bahasa Indonesia and Bangla.
