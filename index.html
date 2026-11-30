@@ -354,6 +354,18 @@ body.beautiful #titleScreen{background:rgba(18,9,12,.26)}
   #titleScreen .opening{padding-top:4.6rem}
   #titleReveal{padding:.65rem .9rem .75rem}
 }
+/* ---------- SKIP GAME — one clear way past the hunt ----------
+   Visible on the title card and all through the hunt (top bar +
+   pause menu). Pressing it runs the same haunted-to-happy
+   transformation as placing the letters, and leaves you standing
+   in the Happy City. Once the town is home (earned or skipped),
+   every Skip button goes away. */
+#skipBtn{border:1px solid var(--red);color:#ffb59d;font-weight:700}
+#skipBtn:hover{color:var(--bone);border-color:var(--bone)}
+#skipTitleBtn{background:var(--red)!important;color:#1d0508!important;border-color:var(--red)!important;font-weight:800}
+#skipTitleBtn:hover{background:#e04a50!important;border-color:#e04a50!important}
+#skipTitleBtn[disabled]{opacity:.45;cursor:wait}
+body.game-done .skipGameBtn,body.mode-void .skipGameBtn{display:none!important}
 @media(max-width:640px){
   /* PHONE FIT (390x844, no scrolling for anything important): the top
      bar wraps to two compact rows, the opening column is tightened at
@@ -612,6 +624,10 @@ body.force-rm *,body.force-rm *::before,body.force-rm *::after{animation:none!im
   body.mode-explore #topbar::after{content:"";order:5;flex:0 0 100%;height:0}
   body.mode-explore #topbar #homeLink{order:1;min-height:1.9rem;padding:.3rem .55rem;
     font-size:.68rem;letter-spacing:.08em}
+  /* Skip game shares row 1 with Home — a real text button, never
+     shrunk to an icon, so nobody has to guess what it does */
+  body.mode-explore #topbar #skipBtn{order:2;min-height:1.9rem;padding:.3rem .55rem;
+    font-size:.68rem;letter-spacing:.08em}
   body.mode-explore #topbar #mapBtn{order:6}
   body.mode-explore #topbar #pauseBtn{order:7}
   body.mode-explore #topbar #muteBtn{order:8}
@@ -638,6 +654,7 @@ body.force-rm *,body.force-rm *::before,body.force-rm *::after{animation:none!im
 <header id="topbar">
   <span class="brand">THE LAST VISITOR</span>
   <a class="home" href="./" id="homeLink">Take me home</a>
+  <button id="skipBtn" class="skipGameBtn" type="button" aria-label="Skip the game and go straight to the Happy City">Skip game</button>
   <button id="mapBtn" type="button" aria-pressed="false">Map</button>
   <button id="pauseBtn" type="button">Pause</button>
   <button id="textBtn" type="button">Text version</button>
@@ -714,6 +731,7 @@ body.force-rm *,body.force-rm *::before,body.force-rm *::after{animation:none!im
       <button id="beginBtn" type="button" class="primary" disabled style="font-size:1.05rem;padding:.68rem 1.2rem;width:100%">Enter the town</button>
     </div>
     <div class="cardBtns">
+      <button type="button" id="skipTitleBtn" class="skipGameBtn" disabled aria-label="Skip the game and go straight to the Happy City">Skip game</button>
       <button type="button" id="meanBtn" aria-expanded="false">Did you mean…?</button>
       <button type="button" id="cardTextBtn">Text version</button>
     </div>
@@ -725,7 +743,7 @@ body.force-rm *,body.force-rm *::before,body.force-rm *::after{animation:none!im
       <button type="button" data-lang="bn" aria-pressed="false">বাংলা</button>
     </div>
     <details class="howto"><summary id="howtoSummary">How to play</summary>
-    <p class="note" id="cityHint" style="border-top:none;padding-top:0;margin-top:.2rem">Where is the cheerful city? It is this same town, whole — warm lights, neighbours, the dog — but it only comes back once HOME is restored. The game always starts haunted, on every address: find H, O, M, E, place them at the Town Entrance, and the cheerful city comes back in front of you. Press <span class="kbd">M</span> or the Map button any time to see the whole town.</p>
+    <p class="note" id="cityHint" style="border-top:none;padding-top:0;margin-top:.2rem">Where is the cheerful city? It is this same town, whole — warm lights, neighbours, the dog — but it only comes back once HOME is restored. The game always starts haunted, on every address: find H, O, M, E, place them at the Town Entrance, and the cheerful city comes back in front of you. In a hurry? Press <b>Skip game</b> — the same town turns happy in front of you, no collecting needed. Press <span class="kbd">M</span> or the Map button any time to see the whole town.</p>
     <p class="note" id="kbdNote">Keyboard only — no mouse needed. <span class="kbd">W</span> walks away from the camera, <span class="kbd">S</span> toward it, <span class="kbd">A</span>/<span class="kbd">D</span> strafe — Nao turns smoothly to face the way she moves, and the camera swings round behind her, so whatever she walks toward is in front of you on screen. Walk to the station, turn back, and home is ahead of you, not behind. And he is hunting you: the Eraser stalks and chases through the fog — keep moving, face him to slow him, find letters to drive him back. He never touches you. <span class="kbd">R</span> respawns at the Town Entrance if you get stuck, <span class="kbd">M</span> opens the map of Hometown — every landmark, the letters, Nao, and the Eraser. Sound starts off; turn it on any time with the Sound button in the top bar. On touch screens, steer with the walk stick at the bottom left — push it to its edge to run, or hold the RUN button at the bottom right.</p></details>
     <p class="keysRow" aria-hidden="true"><span class="kbd">W</span><span class="kbd">A</span><span class="kbd">S</span><span class="kbd">D</span> move &nbsp;·&nbsp; <span class="kbd">Shift</span> run &nbsp;·&nbsp; <span class="kbd">M</span> map &nbsp;·&nbsp; <span class="kbd">Esc</span> pause &nbsp;·&nbsp; <span class="kbd">R</span> respawn &nbsp;·&nbsp; <span class="kbd">G</span> speed</p>
     </div>
@@ -771,6 +789,7 @@ body.force-rm *,body.force-rm *::before,body.force-rm *::after{animation:none!im
     <p style="margin:.2rem 0 .6rem">The town waits. Nothing here can cover the way home.</p>
     <div class="prow"><button type="button" id="resumeBtn" class="primary">Resume</button>
     <button type="button" id="pauseMapBtn">Map</button>
+    <button type="button" id="pauseSkipBtn" class="skipGameBtn">Skip game</button>
     <a class="btn" href="./">Take me home</a></div>
     <div class="prow"><button type="button" id="pauseSoundBtn">Sound: off</button>
     <label class="plabel" for="pauseVol">Volume</label>
@@ -1656,12 +1675,7 @@ const state = { mode: "title", started: false };
    as the single switch the rest of the game reads for that earned
    state alongside quest.home — and it is always false here, so no
    path, not even / or /home, can skip the collection. */
-/* STANDALONE HOME PAGE (index.html, GitHub Pages /404-hackathon/).
-   This file is always the address done right: the same town, alive —
-   warm lights, neighbours out, the dog underfoot, no Eraser.
-   The haunted game lives in 404.html. */
-const IS_HOME_PATH = true;
-
+const IS_HOME_PATH = false;
 /* THE TOWN IS GROWN FROM THE WRONG ADDRESS: a hash of the path the
    visitor typed seeds the town — the house colours rotate, the
    weather (rain strength) and fog thickness shift, and the blood
@@ -3565,8 +3579,9 @@ function onLetterFound(){
 /* step 6 of the outline: the letters are placed at the Town
    Entrance, the name is restored — HOMETOWN — and the town, and
    the Eraser, transform fully. Then the void. */
-function placeLetters(){
+function placeLetters(toCity){
   quest.home = true;
+  document.body.classList.add("game-done"); // the hunt is over, however it ended: every Skip game button goes away
   for (const k in letters3D){
     const L = letters3D[k];
     if (L && L.carried) L.carried.visible = false;
@@ -3599,8 +3614,35 @@ function placeLetters(){
   if (window.__finishHome) window.__finishHome(); // the tab title becomes "Home" and the address bar repairs itself, letter by letter
   $("statusChipText").textContent = "200 OK — in the story · real status: 404";
   updateGoal();
-  setTimeout(()=> startVoid(), 3200);
+  if (toCity){
+    /* SKIPPED HERE: no void — the transformation plays out in the
+       street and she stays standing in the Happy City it becomes */
+    setTimeout(()=>{ if (state.mode === "explore" && quest.home) caption("The Happy City — warm lights, neighbours out, the dog underfoot. Walk around and say hello."); }, 1600);
+  } else {
+    setTimeout(()=> startVoid(), 3200);
+  }
 }
+/* ---------- SKIP GAME — for anyone who does not want the hunt.
+   Every letter counts as found (the HUD slots fill), the world
+   letters are gathered up, and then the EXACT transformation the
+   earned ending uses — placeLetters: fog lifts, windows light,
+   neighbours and the dog come out, the Eraser becomes the
+   lamplighter, the music switches to the ending track — plays in
+   front of her. The only difference: no void afterwards; she is
+   left standing in the Happy City itself. -- */
+function skipGame(){
+  if (quest.home || state.mode === "void") return;
+  LETTER_ORDER.forEach(k => {
+    if (quest.found.indexOf(k) < 0) quest.found.push(k);
+    const L = letters3D[k];
+    if (L){ if (L.world) L.world.visible = false; if (L.carried) L.carried.visible = false; }
+    if (letterState[k]) letterState[k].got = true;
+  });
+  if (typeof eBranch !== "undefined" && eBranch) eBranch.visible = false;
+  if (typeof eFloat !== "undefined" && eFloat) eFloat.visible = false;
+  placeLetters(true);
+}
+window.__skipGame = skipGame;
 /* the living town at /home: the transformation already complete */
 function applyBeautifulTown(){
   beauty = 1; beautyTarget = 1; lampOnT = 1; lampOnTarget = 1;
@@ -4134,6 +4176,7 @@ function collectLetter(k){
   updateGoal(); // no toast, no words: the letter now floats beside her, the goal icon shows the next one
 }
 function updateGoal(){
+  document.body.classList.toggle("game-done", !!quest.home); // Skip game only exists while there is a hunt to skip
   if (IS_HOME_PATH){
     setQuest("HOME — YOU ARE ALREADY HERE", "The town is alive: lit windows, neighbours out, dogs underfoot. Walk around and say hello.", true);
     goalIcon("home", "Home — walk around and say hello");
@@ -4859,6 +4902,27 @@ function bindUI(){
     startExplore(true); // the one interaction: the walk itself
   };
   $("beginBtn").addEventListener("click", begin);
+  /* SKIP GAME — from the title card: enter the (haunted) town and
+     run the transformation at once. From the top bar during the
+     hunt: transform where she stands. From the pause menu: close
+     the menu first, then the same. */
+  const skipFromTitle = async () => {
+    if ($("beginBtn").disabled) return; // the town is still being drawn (or could not be drawn on this device)
+    await AudioSys.begin(!AudioSys.muted);
+    state.started = true;
+    $("titleScreen").style.display = "none";
+    startExplore(true); // always the haunted town first — resetTown, empty slots
+    skipGame(); // …and then, in front of her, it turns happy
+  };
+  const stb = $("skipTitleBtn"); if (stb) stb.addEventListener("click", skipFromTitle);
+  const skb = $("skipBtn"); if (skb) skb.addEventListener("click", ()=>{
+    if (state.mode === "title") skipFromTitle();
+    else if (state.mode === "explore") skipGame();
+  });
+  const psb = $("pauseSkipBtn"); if (psb) psb.addEventListener("click", ()=>{
+    if (typeof setPaused === "function") setPaused(false);
+    if (state.mode === "explore") skipGame();
+  });
 }
 
 /* =====================================================================
@@ -4977,7 +5041,7 @@ function boot(){
   } catch(e){ worldOK = false; }
   if (worldOK){
     if (lf) lf.style.width = "100%";
-    setTimeout(()=>{ const lw = $("loadWrap"); if (lw) lw.style.display = "none"; if (bb) bb.disabled = false; }, 250);
+    setTimeout(()=>{ const lw = $("loadWrap"); if (lw) lw.style.display = "none"; if (bb) bb.disabled = false; const sk = $("skipTitleBtn"); if (sk) sk.disabled = false; }, 250);
   } else {
     const ll = document.querySelector("#loadWrap .lLabel");
     if (ll) ll.textContent = "THE TOWN COULD NOT BE DRAWN ON THIS DEVICE — THIS CARD STILL WORKS: TAKE ME HOME, GO BACK, OR THE TEXT VERSION.";
@@ -5880,15 +5944,6 @@ const I18N = {
 };
 function setNoPage(d){
   const el = $id("noPageLine"); if (!el) return;
-  if (typeof IS_HOME_PATH !== "undefined" && IS_HOME_PATH){
-    const HL = { en: "You are home \u2014 this address is right: ", hi: "\u0906\u092a \u0918\u0930 \u092a\u0930 \u0939\u0948\u0902 \u2014 \u092f\u0939 \u092a\u0924\u093e \u0938\u0939\u0940 \u0939\u0948: ", id: "Anda sudah pulang \u2014 alamat ini benar: ", bn: "\u0986\u09aa\u09a8\u09bf \u09ac\u09be\u09dc\u09bf\u09a4\u09c7 \u0986\u09b8\u099b\u09c7\u09a8 \u2014 \u098f\u0987 \u09a0\u09bf\u0995\u09be\u09a8\u09be\u099f\u09bf \u09a0\u09bf\u0995 \u0986\u099b\u09c7: " };
-    el.textContent = "";
-    el.appendChild(document.createTextNode(HL[d.lang] || HL.en));
-    const sp2 = document.createElement("span"); sp2.className = "mono"; sp2.id = "typedPathTitle"; sp2.textContent = PATH_TXT;
-    el.appendChild(sp2);
-    el.appendChild(document.createTextNode("."));
-    return;
-  }
   el.textContent = "";
   el.appendChild(document.createTextNode(d.noPage));
   const sp = document.createElement("span");
